@@ -11,6 +11,9 @@ import (
 	"testing"
 )
 
+// TestExtractFunctionsAndTests verifies that annotated functions and tests are
+// split into the code, test definition and test result documents, and that
+// underscore-prefixed directories are skipped.
 func TestExtractFunctionsAndTests(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
@@ -46,6 +49,8 @@ func TestExtractFunctionsAndTests(t *testing.T) {
 	}
 }
 
+// TestExtractStructsAndJustifications verifies that annotated structs are
+// extracted and that annotations inside function bodies are honored.
 func TestExtractStructsAndJustifications(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/project\n"), 0644); err != nil {
@@ -91,6 +96,9 @@ func Serve() {
 	}
 }
 
+// TestExtractNestedDeclarationsAndSkippedDirectories verifies grouped type
+// declarations, methods, renamed testing imports and the ignored test file
+// structs, as well as the directories and nested modules the walk skips.
 func TestExtractNestedDeclarationsAndSkippedDirectories(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
@@ -146,6 +154,9 @@ type TestData struct {}
 	}
 }
 
+// TestExtractMergesDuplicateDeclarations verifies that declarations sharing an
+// identity, such as build-constrained variants and init functions, are merged
+// into a single item without duplicate annotations.
 func TestExtractMergesDuplicateDeclarations(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
@@ -191,6 +202,8 @@ func G() {}
 	}
 }
 
+// TestReadModuleIgnoresComments verifies that comments in go.mod do not affect
+// the module path.
 func TestReadModuleIgnoresComments(t *testing.T) {
 	root := t.TempDir()
 	mod := "// Module header\nmodule example.com/p // trailing comment\n\ngo 1.22\n"
@@ -206,6 +219,8 @@ func TestReadModuleIgnoresComments(t *testing.T) {
 	}
 }
 
+// TestResultStatusRequiresCompleteSuccessfulTest verifies that a test is only
+// reported as "ok" if it, its subtests and its package completed successfully.
 func TestResultStatusRequiresCompleteSuccessfulTest(t *testing.T) {
 	tests := []struct {
 		name string
@@ -252,6 +267,8 @@ func TestResultStatusRequiresCompleteSuccessfulTest(t *testing.T) {
 	}
 }
 
+// TestRejectsNonTestAnnotationsInTestFiles verifies that annotated functions in
+// test files that are not Test functions are rejected.
 func TestRejectsNonTestAnnotationsInTestFiles(t *testing.T) {
 	for _, fn := range []string{
 		"func Testhelper(t *testing.T) {}",
@@ -275,6 +292,8 @@ func TestRejectsNonTestAnnotationsInTestFiles(t *testing.T) {
 	}
 }
 
+// TestRejectsEmptyAnnotationAfterValidAnnotation verifies that an empty
+// annotation is rejected even if a valid one precedes it.
 func TestRejectsEmptyAnnotationAfterValidAnnotation(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module p\n"), 0644); err != nil {
@@ -289,6 +308,8 @@ func TestRejectsEmptyAnnotationAfterValidAnnotation(t *testing.T) {
 	}
 }
 
+// TestResultsAcrossFilesKeepWorstStatus verifies that a failure in one result
+// file is not masked by a pass in another, and that malformed input is rejected.
 func TestResultsAcrossFilesKeepWorstStatus(t *testing.T) {
 	statuses := map[string]string{}
 	for _, data := range []string{

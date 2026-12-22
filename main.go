@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 )
 
+// location identifies the source position of a LOBSTER item.
 type location struct {
 	Kind   string `json:"kind"`
 	File   string `json:"file"`
@@ -33,6 +34,8 @@ type location struct {
 	Column int    `json:"column"`
 }
 
+// item is a single traceable entry in a LOBSTER document, such as an
+// implementation, a test definition or a test execution.
 type item struct {
 	Tag        string   `json:"tag"`
 	Location   location `json:"location"`
@@ -47,6 +50,7 @@ type item struct {
 	Status     *string  `json:"status,omitempty"`
 }
 
+// document is the top-level structure of a LOBSTER JSON file.
 type document struct {
 	Data      []item `json:"data"`
 	Generator string `json:"generator"`
@@ -54,26 +58,35 @@ type document struct {
 	Version   int    `json:"version"`
 }
 
+// source is an annotated declaration found in the Go sources, together with
+// its package and whether it was declared in a test file.
 type source struct {
 	Item    item
 	Package string
 	Test    bool
 }
 
+// event holds the fields of a "go test -json" event that are relevant for
+// determining test results.
 type event struct {
 	Action  string
 	Package string
 	Test    string
 }
 
+// stringsFlag is a repeatable command line flag that collects all given values.
 type stringsFlag []string
 
+// String returns the collected values as a comma-separated list.
 func (s *stringsFlag) String() string { return strings.Join(*s, ",") }
+
+// Set appends value to the collected values.
 func (s *stringsFlag) Set(value string) error {
 	*s = append(*s, value)
 	return nil
 }
 
+// main runs lobster-go and exits with status 1 on error.
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "lobster-go:", err)
@@ -81,6 +94,9 @@ func main() {
 	}
 }
 
+// run parses the command line, extracts annotated declarations and test
+// results, and writes the code, test definition and test result LOBSTER
+// documents to the output directory.
 func run() error {
 	root := flag.String("root", ".", "Go module root")
 	out := flag.String("out", ".", "output directory")
@@ -122,7 +138,9 @@ func run() error {
 	return nil
 }
 
-// extract returns any sources collected before a traversal or extraction error.
+// extract walks the Go module at root and collects all annotated functions and
+// structs, reporting their file locations relative to prefix. It returns any
+// sources collected before a traversal or extraction error.
 func extract(root, prefix string) ([]source, error) {
 	module, err := readModule(root)
 	if err != nil {
@@ -135,6 +153,7 @@ func extract(root, prefix string) ([]source, error) {
 	return extractor.sources, err
 }
 
+// readModule returns the module path declared in the go.mod file in root.
 func readModule(root string) (string, error) {
 	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
@@ -156,6 +175,7 @@ func readModule(root string) (string, error) {
 	return "", errors.New("go.mod has no module directive")
 }
 
+// sourceExtractor collects annotated declarations while walking a module.
 type sourceExtractor struct {
 	root, prefix, module string
 	// seen maps identities across both functions and structs to their index in sources.
@@ -163,6 +183,9 @@ type sourceExtractor struct {
 	sources []source
 }
 
+// walk is a fs.WalkDirFunc that extracts every Go file of the module. It skips
+// hidden, underscore-prefixed, vendor and testdata directories as well as
+// nested modules, like the go tool does.
 func (e *sourceExtractor) walk(filename string, entry os.DirEntry, walkErr error) error {
 	if walkErr != nil {
 		return walkErr
@@ -187,6 +210,8 @@ func (e *sourceExtractor) walk(filename string, entry os.DirEntry, walkErr error
 	return e.extractFile(filename)
 }
 
+// extractFile parses the Go file filename and collects its annotated top-level
+// functions and, outside of test files, its annotated structs.
 func (e *sourceExtractor) extractFile(filename string) error {
 	rel, err := filepath.Rel(e.root, filename)
 	if err != nil {
@@ -229,6 +254,8 @@ func (e *sourceExtractor) extractFile(filename string) error {
 	return nil
 }
 
+// extractFunction collects decl if its doc comment or body contains
+// annotations. Annotated functions in test files must be Test functions.
 func (e *sourceExtractor) extractFunction(filename, rel, pkg string, fset *token.FileSet, file *ast.File, decl *ast.FuncDecl) error {
 	groups := []*ast.CommentGroup{}
 	if decl.Doc != nil {
@@ -260,6 +287,8 @@ func (e *sourceExtractor) extractFunction(filename, rel, pkg string, fset *token
 	return nil
 }
 
+// extractStruct collects the struct type spec if its declaration, its doc
+// comment or its fields contain annotations.
 func (e *sourceExtractor) extractStruct(filename, rel, pkg string, fset *token.FileSet, file *ast.File, decl *ast.GenDecl, spec *ast.TypeSpec) error {
 	groups := []*ast.CommentGroup{}
 	// A grouped declaration's doc comment applies to each of its structs.
@@ -281,6 +310,8 @@ func (e *sourceExtractor) extractStruct(filename, rel, pkg string, fset *token.F
 	return nil
 }
 
+// appendCommentsWithin appends to groups all comment groups from comments that
+// lie entirely within node.
 func appendCommentsWithin(groups, comments []*ast.CommentGroup, node ast.Node) []*ast.CommentGroup {
 	for _, group := range comments {
 		if group.Pos() >= node.Pos() && group.End() <= node.End() {
@@ -290,8 +321,9 @@ func appendCommentsWithin(groups, comments []*ast.CommentGroup, node ast.Node) [
 	return groups
 }
 
-// addSource merges an identity seen before, such as declarations selected by
-// different build constraints or multiple init functions, into its first occurrence.
+// addSource records an annotated declaration. It merges an identity seen before,
+// such as declarations selected by different build constraints or multiple init
+// functions, into its first occurrence.
 func (e *sourceExtractor) addSource(rel, pkg, name, kind string, isTest bool, pos token.Position, refs, justUp []string) {
 	key := pkg + ":" + name
 	if index, ok := e.seen[key]; ok {
@@ -311,6 +343,7 @@ func (e *sourceExtractor) addSource(rel, pkg, name, kind string, isTest bool, po
 	})
 }
 
+// appendMissing appends each of additions to values unless it is already present.
 func appendMissing(values, additions []string) []string {
 	for _, value := range additions {
 		if !slices.Contains(values, value) {
@@ -320,6 +353,9 @@ func appendMissing(values, additions []string) []string {
 	return values
 }
 
+// extractAnnotations returns the requirement references from "lobster-trace:"
+// and the justifications from "lobster-exclude:" annotations in groups. It
+// rejects empty annotations and malformed references.
 func extractAnnotations(fset *token.FileSet, groups []*ast.CommentGroup) ([]string, []string, error) {
 	// Empty slices keep "refs" and "just_up" as [] rather than null in the output.
 	refs := []string{}
@@ -358,6 +394,9 @@ func extractAnnotations(fset *token.FileSet, groups []*ast.CommentGroup) ([]stri
 	return refs, justUp, nil
 }
 
+// isTestFunction reports whether fn is a test function that "go test" runs,
+// that is a non-generic top-level TestXxx function taking a single *testing.T
+// parameter and returning nothing. TestMain is not a test function.
 func isTestFunction(file *ast.File, fn *ast.FuncDecl) bool {
 	name := fn.Name.Name
 	if fn.Recv != nil || !strings.HasPrefix(name, "Test") || name == "TestMain" {
@@ -403,6 +442,8 @@ func isTestFunction(file *ast.File, fn *ast.FuncDecl) bool {
 	return false
 }
 
+// readResults reads the "go test -json" output files and returns the status of
+// each top-level test, keyed by "package:TestName".
 func readResults(files []string) (map[string]string, error) {
 	// Any failure or skipped subtest overrides a pass, even across repeated runs.
 	statuses := map[string]string{}
@@ -423,7 +464,12 @@ func readResults(files []string) (map[string]string, error) {
 	return statuses, nil
 }
 
+// readResult reads "go test -json" output from r and merges the resulting test
+// statuses into statuses. A test is "ok" only if it and its package ran to
+// completion without failures or skips; a "fail" is never overridden by a
+// later result.
 func readResult(r io.Reader, statuses map[string]string) error {
+	// testRun tracks the events of a top-level test and its subtests.
 	type testRun struct {
 		active  map[string]int
 		started bool
@@ -504,6 +550,8 @@ func readResult(r io.Reader, statuses map[string]string) error {
 	return nil
 }
 
+// makeDocuments converts sources into the code, test definition and test
+// result LOBSTER documents. Tests without a status in statuses are "not run".
 func makeDocuments(sources []source, statuses map[string]string) (document, document, document) {
 	code := document{Data: []item{}, Generator: "lobster-go", Schema: "lobster-imp-trace", Version: 3}
 	defs := document{Data: []item{}, Generator: "lobster-go", Schema: "lobster-act-trace", Version: 3}
