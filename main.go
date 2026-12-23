@@ -35,7 +35,7 @@ type location struct {
 }
 
 // item is a single traceable entry in a LOBSTER document, such as an
-// implementation, a test definition or a test execution.
+// implementation or a test.
 type item struct {
 	Tag        string   `json:"tag"`
 	Location   location `json:"location"`
@@ -59,11 +59,10 @@ type document struct {
 }
 
 // source is an annotated declaration found in the Go sources, together with
-// its package and whether it was declared in a test file.
+// whether it was declared in a test file.
 type source struct {
-	Item    item
-	Package string
-	Test    bool
+	Item item
+	Test bool
 }
 
 // event holds the fields of a "go test -json" event that are relevant for
@@ -95,8 +94,8 @@ func main() {
 }
 
 // run parses the command line, extracts annotated declarations and test
-// results, and writes the code, test definition and test result LOBSTER
-// documents to the output directory.
+// results, and writes the code and test LOBSTER documents to the output
+// directory.
 func run() error {
 	root := flag.String("root", ".", "Go module root")
 	out := flag.String("out", ".", "output directory")
@@ -115,7 +114,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	code, definitions, executions := makeDocuments(sources, statuses)
+	code, tests := makeDocuments(sources, statuses)
 	if err := os.MkdirAll(*out, 0755); err != nil {
 		return err
 	}
@@ -124,8 +123,7 @@ func run() error {
 		doc  document
 	}{
 		{"go-code-lobster.json", code},
-		{"go-test-definitions-lobster.json", definitions},
-		{"go-test-results-lobster.json", executions},
+		{"go-test-lobster.json", tests},
 	} {
 		data, err := json.MarshalIndent(file.doc, "", "  ")
 		if err != nil {
@@ -339,7 +337,7 @@ func (e *sourceExtractor) addSource(rel, pkg, name, kind string, isTest bool, po
 			Name:     key, Refs: refs, JustUp: justUp, JustDown: []string{}, JustGlobal: []string{},
 			Kind: kind,
 		},
-		Package: pkg, Test: isTest,
+		Test: isTest,
 	})
 }
 
@@ -550,12 +548,12 @@ func readResult(r io.Reader, statuses map[string]string) error {
 	return nil
 }
 
-// makeDocuments converts sources into the code, test definition and test
-// result LOBSTER documents. Tests without a status in statuses are "not run".
-func makeDocuments(sources []source, statuses map[string]string) (document, document, document) {
+// makeDocuments converts sources into the code and test LOBSTER documents.
+// Like lobster-gtest, each test item is located at its test function and
+// carries its result. Tests without a status in statuses are "not run".
+func makeDocuments(sources []source, statuses map[string]string) (document, document) {
 	code := document{Data: []item{}, Generator: "lobster-go", Schema: "lobster-imp-trace", Version: 3}
-	defs := document{Data: []item{}, Generator: "lobster-go", Schema: "lobster-act-trace", Version: 3}
-	runs := document{Data: []item{}, Generator: "lobster-go", Schema: "lobster-act-trace", Version: 3}
+	tests := document{Data: []item{}, Generator: "lobster-go", Schema: "lobster-act-trace", Version: 3}
 	for _, src := range sources {
 		it := src.Item
 		if !src.Test {
@@ -563,18 +561,16 @@ func makeDocuments(sources []source, statuses map[string]string) (document, docu
 			code.Data = append(code.Data, it)
 			continue
 		}
-		it.Tag, it.Framework, it.Kind = "gotest "+it.Name, "Go testing", "test definition"
-		defs.Data = append(defs.Data, it)
-		it.Tag, it.Kind = "gorun "+it.Name, "test"
+		it.Tag, it.Framework, it.Kind = "gotest "+it.Name, "Go testing", "test"
 		status := statuses[it.Name]
 		if status == "" {
 			status = "not run"
 		}
 		it.Status = &status
-		runs.Data = append(runs.Data, it)
+		tests.Data = append(tests.Data, it)
 	}
-	for _, doc := range []*document{&code, &defs, &runs} {
+	for _, doc := range []*document{&code, &tests} {
 		sort.Slice(doc.Data, func(i, j int) bool { return doc.Data[i].Tag < doc.Data[j].Tag })
 	}
-	return code, defs, runs
+	return code, tests
 }

@@ -12,7 +12,7 @@ import (
 )
 
 // TestExtractFunctionsAndTests verifies that annotated functions and tests are
-// split into the code, test definition and test result documents, and that
+// split into the code and test documents, and that
 // underscore-prefixed directories are skipped.
 func TestExtractFunctionsAndTests(t *testing.T) {
 	root := t.TempDir()
@@ -34,18 +34,22 @@ func TestExtractFunctionsAndTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, defs, runs := makeDocuments(sources, nil)
-	if len(code.Data) != 1 || len(defs.Data) != 1 || len(runs.Data) != 1 {
-		t.Fatalf("unexpected document lengths: %d %d %d", len(code.Data), len(defs.Data), len(runs.Data))
+	code, tests := makeDocuments(sources, nil)
+	if len(code.Data) != 1 || len(tests.Data) != 1 {
+		t.Fatalf("unexpected document lengths: %d %d", len(code.Data), len(tests.Data))
 	}
 	if code.Data[0].Tag != "go example.com/project:Serve" || code.Data[0].Location.File != "../../service.go" {
 		t.Fatalf("unexpected code: %+v", code.Data[0])
 	}
-	if len(defs.Data[0].Refs) != 2 || defs.Data[0].Refs[1] != "req SweReqs.two" {
-		t.Fatalf("unexpected refs: %v", defs.Data[0].Refs)
+	test := tests.Data[0]
+	if test.Tag != "gotest example.com/project:TestServe" || test.Location.File != "../../service_test.go" || test.Kind != "test" {
+		t.Fatalf("unexpected test: %+v", test)
 	}
-	if *runs.Data[0].Status != "not run" {
-		t.Fatalf("missing result should be not run: %+v", runs.Data[0])
+	if len(test.Refs) != 2 || test.Refs[1] != "req SweReqs.two" {
+		t.Fatalf("unexpected refs: %v", test.Refs)
+	}
+	if *test.Status != "not run" {
+		t.Fatalf("missing result should be not run: %+v", test)
 	}
 }
 
@@ -76,7 +80,7 @@ func Serve() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, _, _ := makeDocuments(sources, nil)
+	code, _ := makeDocuments(sources, nil)
 	if len(code.Data) != 2 {
 		t.Fatalf("unexpected code items: %+v", code.Data)
 	}
@@ -145,9 +149,9 @@ type TestData struct {}
 		t.Fatal(err)
 	}
 	want := []source{
-		{Item: item{Location: location{"file", "../sub/source.go", 5, 2}, Name: "example.com/project/sub:Record", Refs: []string{"req R.group", "req R.field"}, JustUp: []string{"specific reason"}, JustDown: []string{}, JustGlobal: []string{}, Kind: "Struct"}, Package: "example.com/project/sub"},
-		{Item: item{Location: location{"file", "../sub/source.go", 11, 1}, Name: "example.com/project/sub:*Record.Run", Refs: []string{"req R.method"}, JustUp: []string{"body reason"}, JustDown: []string{}, JustGlobal: []string{}, Kind: "Function"}, Package: "example.com/project/sub"},
-		{Item: item{Location: location{"file", "../sub/source_test.go", 4, 1}, Name: "example.com/project/sub:TestRun", Refs: []string{"req R.test"}, JustUp: []string{}, JustDown: []string{}, JustGlobal: []string{}, Kind: "Function"}, Package: "example.com/project/sub", Test: true},
+		{Item: item{Location: location{"file", "../sub/source.go", 5, 2}, Name: "example.com/project/sub:Record", Refs: []string{"req R.group", "req R.field"}, JustUp: []string{"specific reason"}, JustDown: []string{}, JustGlobal: []string{}, Kind: "Struct"}},
+		{Item: item{Location: location{"file", "../sub/source.go", 11, 1}, Name: "example.com/project/sub:*Record.Run", Refs: []string{"req R.method"}, JustUp: []string{"body reason"}, JustDown: []string{}, JustGlobal: []string{}, Kind: "Function"}},
+		{Item: item{Location: location{"file", "../sub/source_test.go", 4, 1}, Name: "example.com/project/sub:TestRun", Refs: []string{"req R.test"}, JustUp: []string{}, JustDown: []string{}, JustGlobal: []string{}, Kind: "Function"}, Test: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("sources:\n got: %#v\nwant: %#v", got, want)
@@ -191,7 +195,7 @@ func G() {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, _, _ := makeDocuments(sources, nil)
+	code, _ := makeDocuments(sources, nil)
 	want := []item{
 		{Tag: "go p:F", Location: location{"file", "a_linux.go", 5, 1}, Name: "p:F", Refs: []string{"req R.one", "req R.two"}, JustUp: []string{}, JustDown: []string{}, JustGlobal: []string{}, Language: "Go", Kind: "Function"},
 		{Tag: "go p:G", Location: location{"file", "a_linux.go", 9, 1}, Name: "p:G", Refs: []string{}, JustUp: []string{"platform glue"}, JustDown: []string{}, JustGlobal: []string{}, Language: "Go", Kind: "Function"},

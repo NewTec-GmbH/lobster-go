@@ -70,9 +70,9 @@ be the JSON event stream from `go test -json` or `gotestsum --jsonfile`, not
 JUnit XML. Generate it from the same source revision as the extractor input;
 the tool cannot authenticate the age or origin of a supplied event file.
 
-The output consists of `go-code-lobster.json`, `go-test-definitions-lobster.json`,
-and `go-test-results-lobster.json`. Each test definition and result references
-its annotated requirements. Status is `ok`, `fail`, or `not run`.
+The output consists of `go-code-lobster.json` and `go-test-lobster.json`. Each test is a single item located at its test function
+that references its annotated requirements and carries its result. Status is
+`ok`, `fail`, or `not run`.
 
 The scanner reads all Go files under the root, including files excluded by build
 tags, but skips hidden and underscore-prefixed directories, `vendor`, `testdata`,
